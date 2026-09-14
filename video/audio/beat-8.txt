@@ -1,0 +1,1 @@
+8: One command runs it: python three run dot py. Python stdlib only, no API keys. One honest note: connectors are mock over deterministic seed data — real OAuth is the top roadmap item. From forty-nine dollars a month. Catch churn before it happens.

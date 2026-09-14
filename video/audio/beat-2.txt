@@ -1,0 +1,1 @@
+2: The signals were all there: failed payments in Stripe, logins falling off a cliff in PostHog, angry tickets piling up in Intercom. But nobody watches all three, full time.

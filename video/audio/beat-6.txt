@@ -1,0 +1,1 @@
+6: Approved plays get tracked — saved MRR, win-back rate — and every action is written to a tamper-evident audit log: a SHA-256 hash chain, verified intact on every run.

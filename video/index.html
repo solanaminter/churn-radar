@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Churn Radar — demo</title>
+<script src="vendor/gsap.min.js"></script>
+<style>
+@font-face{font-family:"Inter";src:url("fonts/Inter-400.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Inter";src:url("fonts/Inter-700.woff2") format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("fonts/JetBrainsMono-400.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("fonts/JetBrainsMono-700.woff2") format("woff2");font-weight:700;font-display:swap}
+:root{
+  --bg:#070a12; --panel:#0d1420; --panel2:#121b2c;
+  --hair:rgba(148,180,220,.14);
+  --txt:#f2f6fb; --dim:#8fa1b8; --dim2:#5d6f87;
+  --cyan:#22d3ee; --vio:#a78bfa; --red:#fb7185; --green:#34d399; --amber:#fbbf24;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#04060b}
+#root{position:relative;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);font-family:"Inter",system-ui,sans-serif}
+#bg{position:absolute;inset:0;background:
+  radial-gradient(1300px 750px at 78% 12%, rgba(34,211,238,.08), transparent 60%),
+  radial-gradient(1100px 850px at 12% 88%, rgba(167,139,250,.07), transparent 60%),
+  #070a12}
+#grid{position:absolute;inset:0;
+  background-image:linear-gradient(rgba(148,180,220,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,180,220,.05) 1px,transparent 1px);
+  background-size:64px 64px;
+  -webkit-mask-image:radial-gradient(ellipse at center, black 25%, transparent 78%);
+  mask-image:radial-gradient(ellipse at center, black 25%, transparent 78%)}
+#brand{position:absolute;top:52px;left:96px;display:flex;align-items:center;gap:14px;font-size:30px;font-weight:700;letter-spacing:.02em;z-index:60}
+#brand .dot{color:var(--cyan);font-size:34px}
+#progress{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(255,255,255,.07);z-index:60}
+#progress-fill{height:100%;background:linear-gradient(90deg,var(--cyan),var(--vio));transform-origin:left center}
+.clip{position:absolute;inset:0}
+.stage{position:absolute;inset:0;padding:140px 110px 80px;display:flex;flex-direction:column;justify-content:center;gap:30px}
+.kicker{font-family:"JetBrains Mono",monospace;font-size:27px;font-weight:700;letter-spacing:.42em;text-transform:uppercase}
+.kicker.red{color:var(--red)} .kicker.amber{color:var(--amber)} .kicker.cyan{color:var(--cyan)}
+.kicker.vio{color:var(--vio)} .kicker.green{color:var(--green)}
+.hero{font-size:190px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.hero .cy{color:var(--cyan)}
+.lede{font-size:44px;line-height:1.4;color:var(--dim);max-width:1350px}
+.lede strong{color:var(--txt);font-weight:700}
+.lede .cy{color:var(--cyan);font-weight:700}
+/* ---- beat 1 ---- */
+#b1-bars{display:flex;align-items:flex-end;gap:14px;height:150px;margin-top:6px}
+#b1-bars .bar{width:64px;height:150px;border-radius:8px;background:linear-gradient(180deg,#1e7f8f,#155a68);transform-origin:bottom center}
+#b1-bars .bar.lost{background:linear-gradient(180deg,#fb7185,#b33a52)}
+#b1-email{position:absolute;right:130px;top:330px;width:560px;background:var(--panel2);border:1px solid var(--hair);border-radius:16px;padding:30px 34px;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+#b1-email .em-top{font-family:"JetBrains Mono",monospace;font-size:22px;letter-spacing:.3em;color:var(--dim);text-transform:uppercase}
+#b1-email .em-subj{font-size:44px;font-weight:700;margin-top:14px}
+#b1-email .em-body{font-size:28px;color:var(--dim);margin-top:10px}
+#b1-stamp{display:inline-block;border:4px solid var(--red);color:var(--red);font-weight:700;font-size:30px;letter-spacing:.18em;padding:10px 18px;border-radius:10px}
+#b1-email .em-foot{text-align:right;margin-top:18px}
+/* ---- beat 2 ---- */
+.cards3{display:flex;gap:34px;margin-top:8px}
+.conn{flex:1;background:var(--panel);border:1px solid var(--hair);border-radius:18px;padding:34px 36px;min-height:400px}
+.conn h3{margin:0;font-size:46px;font-weight:700;letter-spacing:-.01em}
+.conn .sub{font-size:28px;color:var(--dim);margin-top:6px}
+.mock{display:inline-block;font-family:"JetBrains Mono",monospace;font-size:20px;font-weight:700;letter-spacing:.22em;color:var(--amber);border:1px solid rgba(251,191,36,.5);border-radius:8px;padding:6px 14px;margin-bottom:18px}
+.ticker{margin-top:22px;display:flex;flex-direction:column;gap:12px}
+.tick{font-family:"JetBrains Mono",monospace;font-size:24px;color:var(--cyan);background:rgba(34,211,238,.07);border:1px solid rgba(34,211,238,.18);border-radius:10px;padding:12px 18px}
+.tick.warn{color:var(--red);background:rgba(251,113,133,.07);border-color:rgba(251,113,133,.22)}
+#b2-eye{display:flex;align-items:center;gap:24px;font-size:34px;color:var(--dim);margin-top:6px}
+.eye{width:96px;height:96px;position:relative;flex:none}
+.eye .ring{position:absolute;inset:0;border:6px solid var(--dim2);border-radius:50%}
+.eye .pupil{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;background:var(--dim2);border-radius:50%}
+.eye .slash{position:absolute;left:50%;top:-8px;bottom:-8px;width:8px;margin-left:-4px;background:var(--red);transform:rotate(38deg);border-radius:4px}
+/* ---- beat 3 ---- */
+.b3-wrap{display:flex;gap:70px;align-items:center}
+.radar{width:460px;height:460px;position:relative;flex:none}
+.ring{position:absolute;border:2px solid rgba(34,211,238,.22);border-radius:50%}
+.ring.r1{inset:0}.ring.r2{inset:58px}.ring.r3{inset:116px}.ring.r4{inset:174px}
+#b3-sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg, rgba(34,211,238,.4), transparent 24%)}
+.radar-dot{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;background:var(--cyan);border-radius:50%;box-shadow:0 0 30px var(--cyan)}
+.blip{position:absolute;width:20px;height:20px;border-radius:50%;background:var(--red);box-shadow:0 0 22px var(--red)}
+.b3-right{flex:1;display:flex;flex-direction:column;gap:24px}
+#b3-score{font-family:"JetBrains Mono",monospace;font-size:150px;font-weight:700;color:var(--txt);line-height:1;letter-spacing:-.02em}
+.thresh{display:inline-block;font-family:"JetBrains Mono",monospace;font-size:26px;color:var(--amber);border:1px dashed rgba(251,191,36,.6);border-radius:12px;padding:12px 22px;margin-top:16px}
+.reasons{display:flex;flex-direction:column;gap:16px;margin-top:6px}
+.reason{display:flex;align-items:center;gap:18px;background:var(--panel);border:1px solid var(--hair);border-radius:14px;padding:20px 26px;font-size:32px;font-weight:600}
+.reason .flag{color:var(--red);font-size:36px;flex:none}
+.model-note{font-size:30px;color:var(--dim)}
+.model-note strong{color:var(--txt)}
+/* ---- beat 4 ---- */
+.pb-row{display:flex;gap:30px}
+.pb{flex:1;background:var(--panel);border:1px solid var(--hair);border-radius:18px;padding:32px 30px;position:relative}
+.pb h4{margin:0;font-size:36px;font-weight:700}
+.pb p{margin:12px 0 0;font-size:25px;color:var(--dim);line-height:1.45}
+.pb.hot{border:2px solid var(--cyan);box-shadow:0 0 44px rgba(34,211,238,.22)}
+.pb .tag{position:absolute;top:-20px;left:26px;background:var(--cyan);color:#04222a;font-size:21px;font-weight:700;letter-spacing:.08em;border-radius:999px;padding:8px 20px;text-transform:uppercase}
+.draft{background:var(--panel2);border:1px solid var(--hair);border-radius:18px;padding:34px 40px;max-width:1250px}
+.draft .dh{display:flex;align-items:center;gap:18px;font-family:"JetBrains Mono",monospace;font-size:24px;letter-spacing:.24em;color:var(--vio);text-transform:uppercase}
+.draft .dl{font-size:32px;margin-top:16px;color:var(--txt);line-height:1.55}
+.draft .dl .hl{color:var(--cyan);font-weight:700}
+/* ---- beat 5 ---- */
+.appr-row{display:flex;gap:34px}
+.appr{flex:1;background:var(--panel);border:1px solid var(--hair);border-radius:18px;padding:34px 36px;position:relative;min-height:250px}
+.appr .who{font-size:34px;font-weight:700}
+.appr .why{font-size:26px;color:var(--dim);margin-top:10px}
+.stamp{position:absolute;right:26px;top:26px;font-weight:700;font-size:28px;letter-spacing:.16em;padding:10px 20px;border-radius:10px;border:4px solid}
+.stamp.ok{color:var(--green);border-color:var(--green)}
+.stamp.no{color:var(--red);border-color:var(--red)}
+.appr .note{font-size:24px;color:var(--dim);font-style:italic;margin-top:14px}
+.gate-line{display:flex;align-items:center;gap:22px;font-size:40px;font-weight:700;margin-top:10px}
+.gate-line .lock{color:var(--amber);font-size:52px}
+/* ---- beat 6 ---- */
+.b6-wrap{display:flex;gap:80px;align-items:center}
+.b6-left{display:flex;flex-direction:column;gap:36px}
+#b6-mrr{font-size:150px;font-weight:700;letter-spacing:-.03em;line-height:1}
+#b6-mrr .cy{color:var(--green)}
+.b6-cap{font-family:"JetBrains Mono",monospace;font-size:26px;letter-spacing:.3em;color:var(--dim);text-transform:uppercase;margin-top:10px}
+.gauge{display:flex;align-items:center;gap:30px}
+.gauge svg{flex:none}
+#b6-pct{font-family:"JetBrains Mono",monospace;font-size:76px;font-weight:700;color:var(--green)}
+.chain{display:flex;align-items:center;gap:0;margin-top:6px}
+.blk{background:var(--panel);border:1px solid var(--hair);border-radius:14px;padding:22px 26px;min-width:250px}
+.blk .bn{font-family:"JetBrains Mono",monospace;font-size:22px;letter-spacing:.14em;color:var(--cyan);text-transform:uppercase}
+.blk .bh{font-family:"JetBrains Mono",monospace;font-size:24px;color:var(--dim);margin-top:8px}
+.link{width:44px;height:3px;background:var(--cyan);flex:none}
+.badge{display:inline-flex;align-items:center;gap:14px;margin-top:26px;font-family:"JetBrains Mono",monospace;font-size:26px;color:var(--green);border:1px solid rgba(52,211,153,.5);border-radius:12px;padding:14px 24px}
+.badge .okd{font-size:32px}
+/* ---- beat 7 ---- */
+.mrow{display:flex;gap:30px}
+.mcard{flex:1;background:var(--panel);border:1px solid var(--hair);border-radius:18px;padding:30px 34px}
+.mcard .mv{font-family:"JetBrains Mono",monospace;font-size:74px;font-weight:700;letter-spacing:-.02em}
+.mcard .ml{font-size:27px;color:var(--dim);margin-top:8px}
+.mcard.big .mv{font-size:120px}
+.mcard.big.f1{border:2px solid var(--cyan);box-shadow:0 0 44px rgba(34,211,238,.18)}
+.mcard.big.auc{border:2px solid var(--vio);box-shadow:0 0 44px rgba(167,139,250,.18)}
+.eval-foot{font-size:30px;color:var(--dim);margin-top:4px}
+.eval-foot strong{color:var(--green)}
+/* ---- beat 8 ---- */
+.term{background:#0a0f1a;border:1px solid var(--hair);border-radius:18px;padding:40px 48px;max-width:1150px}
+.term .tline{font-family:"JetBrains Mono",monospace;font-size:38px;line-height:1.7}
+.term .prompt{color:var(--green);font-weight:700}
+.term .cmd{color:var(--txt);font-weight:700}
+.term .out{color:var(--dim);font-size:32px}
+.term .ok{color:var(--green)}
+.checks{display:flex;gap:26px;margin-top:6px}
+.chk{display:flex;align-items:center;gap:14px;font-size:31px;font-weight:600;background:var(--panel);border:1px solid var(--hair);border-radius:12px;padding:16px 26px}
+.chk .c{color:var(--green);font-size:36px}
+.honest{font-size:29px;color:var(--dim);max-width:1400px;line-height:1.5}
+.honest strong{color:var(--amber)}
+.b8-end{display:flex;align-items:center;gap:44px;margin-top:6px}
+.price{font-size:44px;font-weight:700}
+.price .cy{color:var(--cyan)}
+.closer{font-size:72px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.closer .cy{color:var(--cyan)}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="churn-radar-demo" data-start="0" data-width="1920" data-height="1080" data-duration="90.544">
+  <div id="bg"></div><div id="grid"></div>
+  <div id="brand"><span class="dot">◉</span> Churn Radar</div>
+  <div id="progress"><div id="progress-fill"></div></div>
+
+  <!-- BEAT 1 : pain -->
+  <section id="beat-1" class="clip" data-start="0" data-duration="8.168">
+    <div class="stage">
+      <div class="kicker red" id="b1-kicker">The problem</div>
+      <div class="hero" id="b1-hero"><span id="b1-pct">5–0%</span></div>
+      <div class="lede" id="b1-lede">of MRR lost every month to <strong>silent churn</strong></div>
+      <div id="b1-bars">
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar lost"></div>
+        <div class="bar"></div><div class="bar lost"></div><div class="bar"></div><div class="bar lost"></div>
+      </div>
+      <div id="b1-email">
+        <div class="em-top">Inbox · cancellation notice</div>
+        <div class="em-subj">Account cancelled</div>
+        <div class="em-body">“We’ve decided to move on.” — learned too late.</div>
+        <div class="em-foot"><span id="b1-stamp">CANCELLED</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 2 : scattered signals -->
+  <section id="beat-2" class="clip" data-start="8.168" data-duration="9.968">
+    <div class="stage">
+      <div class="kicker amber" id="b2-kicker">Scattered signals</div>
+      <div class="lede" id="b2-lede">The warning signs were all there — <strong>just nobody was watching</strong>.</div>
+      <div class="cards3">
+        <div class="conn" id="b2-c1">
+          <span class="mock">Mock</span><h3>Stripe</h3><div class="sub">billing events</div>
+          <div class="ticker">
+            <div class="tick warn">payment.failed · acct 1042</div>
+            <div class="tick warn">payment.failed · acct 1042</div>
+            <div class="tick">invoice.paid · acct 2210</div>
+          </div>
+        </div>
+        <div class="conn" id="b2-c2">
+          <span class="mock">Mock</span><h3>PostHog</h3><div class="sub">product events</div>
+          <div class="ticker">
+            <div class="tick warn">login streak broken · 21 days</div>
+            <div class="tick warn">usage down 80% · acct 1042</div>
+            <div class="tick">feature used · acct 3318</div>
+          </div>
+        </div>
+        <div class="conn" id="b2-c3">
+          <span class="mock">Mock</span><h3>Intercom</h3><div class="sub">tickets + sentiment</div>
+          <div class="ticker">
+            <div class="tick warn">ticket #881 · “frustrated”</div>
+            <div class="tick warn">ticket #884 · “cancel?”</div>
+            <div class="tick">ticket #890 · resolved</div>
+          </div>
+        </div>
+      </div>
+      <div id="b2-eye">
+        <div class="eye"><div class="ring"></div><div class="pupil"></div><div class="slash"></div></div>
+        <span>nobody watches all three, full-time</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 3 : transparent risk scoring -->
+  <section id="beat-3" class="clip" data-start="18.136" data-duration="13.808">
+    <div class="stage">
+      <div class="kicker cyan" id="b3-kicker">Risk scoring — transparent by design</div>
+      <div class="b3-wrap">
+        <div class="radar" id="b3-radar">
+          <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="ring r4"></div>
+          <div id="b3-sweep"></div>
+          <div class="radar-dot"></div>
+          <div class="blip" id="b3-blip1" style="left:64%;top:24%"></div>
+          <div class="blip" id="b3-blip2" style="left:26%;top:62%"></div>
+        </div>
+        <div class="b3-right">
+          <div>
+            <div id="b3-score">0.00</div>
+            <div class="b6-cap">risk score</div>
+            <div><span class="thresh" id="b3-thresh">flagged at ≥ 0.50</span></div>
+          </div>
+          <div class="reasons">
+            <div class="reason" id="b3-r1"><span class="flag">▸</span> 2 failed payments in 30 days</div>
+            <div class="reason" id="b3-r2"><span class="flag">▸</span> no login in 21 days</div>
+          </div>
+          <div class="model-note" id="b3-note"><strong>Weighted logistic regression</strong> over 11 explainable features — no black box.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 4 : playbooks -->
+  <section id="beat-4" class="clip" data-start="31.944" data-duration="11.168">
+    <div class="stage">
+      <div class="kicker vio" id="b4-kicker">Win-back plays</div>
+      <div class="pb-row">
+        <div class="pb hot" id="b4-p1"><span class="tag">dominant risk driver</span><h4>Payment recovery</h4><p>Failed-billing save offer, timed to the dunning window.</p></div>
+        <div class="pb" id="b4-p2"><h4>Re-engagement</h4><p>Founder check-in for accounts going quiet.</p></div>
+        <div class="pb" id="b4-p3"><h4>Support rescue</h4><p>White-glove fix after rough ticket sentiment.</p></div>
+        <div class="pb" id="b4-p4"><h4>Value recap</h4><p>Remind them what they’d lose — in their numbers.</p></div>
+      </div>
+      <div class="draft" id="b4-draft">
+        <div class="dh">Drafted play — payment recovery</div>
+        <div class="dl" id="b4-l1">Hi Maya — we noticed <span class="hl">2 failed payments in 30 days</span>.</div>
+        <div class="dl" id="b4-l2">Your team hasn’t logged in for <span class="hl">21 days</span> — here’s a one-click fix…</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 5 : approval gate -->
+  <section id="beat-5" class="clip" data-start="43.112" data-duration="5.648">
+    <div class="stage">
+      <div class="kicker green" id="b5-kicker">Human-in-the-loop</div>
+      <div class="appr-row">
+        <div class="appr" id="b5-a1"><div class="stamp ok" id="b5-s1">Approved</div><div class="who">Acme Corp</div><div class="why">payment-recovery play</div></div>
+        <div class="appr" id="b5-a2"><div class="stamp ok" id="b5-s2">Approved</div><div class="who">Northwind</div><div class="why">re-engagement play</div></div>
+        <div class="appr" id="b5-a3"><div class="stamp no" id="b5-s3">Rejected</div><div class="who">Initech</div><div class="why">support-rescue play</div><div class="note">“pausing for summer — don’t email them”</div></div>
+      </div>
+      <div class="gate-line" id="b5-gate"><span class="lock">⛨</span><span>Nothing is ever sent without your approval.</span></div>
+    </div>
+  </section>
+
+  <!-- BEAT 6 : outcomes + audit -->
+  <section id="beat-6" class="clip" data-start="48.760" data-duration="10.472">
+    <div class="stage">
+      <div class="kicker green" id="b6-kicker">Outcomes, tracked</div>
+      <div class="b6-wrap">
+        <div class="b6-left">
+          <div>
+            <div id="b6-mrr"><span class="cy">$</span><span id="b6-num">0</span></div>
+            <div class="b6-cap">saved MRR</div>
+          </div>
+          <div class="gauge" id="b6-gauge">
+            <svg width="220" height="220" viewBox="0 0 220 220">
+              <circle cx="110" cy="110" r="92" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="20"/>
+              <circle id="b6-arc" cx="110" cy="110" r="92" fill="none" stroke="#34d399" stroke-width="20"
+                      stroke-linecap="round" stroke-dasharray="578" stroke-dashoffset="578" transform="rotate(-90 110 110)"/>
+            </svg>
+            <div><div id="b6-pct">0%</div><div class="b6-cap">win-back rate</div></div>
+          </div>
+        </div>
+        <div class="b6-right">
+          <div class="chain" id="b6-chain">
+            <div class="blk"><div class="bn">risk scored</div><div class="bh">a3f9…c1d2</div></div><div class="link"></div>
+            <div class="blk"><div class="bn">play drafted</div><div class="bh">77be…04aa</div></div><div class="link"></div>
+            <div class="blk"><div class="bn">founder approved</div><div class="bh">e51c…9f30</div></div><div class="link"></div>
+            <div class="blk"><div class="bn">play sent</div><div class="bh">2d04…b817</div></div>
+          </div>
+          <div class="badge" id="b6-badge"><span class="okd">✓</span> SHA-256 hash chain intact</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 7 : eval proof -->
+  <section id="beat-7" class="clip" data-start="59.232" data-duration="15.8">
+    <div class="stage">
+      <div class="kicker cyan" id="b7-kicker">Proof — 44 seeded accounts</div>
+      <div class="mrow">
+        <div class="mcard big f1" id="b7-f1"><div class="mv" style="color:var(--cyan)"><span id="b7-f1v">0.000</span></div><div class="ml">F1 score</div></div>
+        <div class="mcard big auc" id="b7-auc"><div class="mv" style="color:var(--vio)"><span id="b7-aucv">0.000</span></div><div class="ml">AUC</div></div>
+      </div>
+      <div class="mrow">
+        <div class="mcard" id="b7-acc"><div class="mv"><span id="b7-accv">0</span>%</div><div class="ml">accuracy</div></div>
+        <div class="mcard" id="b7-pre"><div class="mv"><span id="b7-prev">0</span>%</div><div class="ml">precision</div></div>
+        <div class="mcard" id="b7-rec"><div class="mv"><span id="b7-recv">0</span>%</div><div class="ml">recall</div></div>
+      </div>
+      <div class="eval-foot" id="b7-foot"><strong>100%</strong> of flags carry human-readable reasons</div>
+    </div>
+  </section>
+
+  <!-- BEAT 8 : close -->
+  <section id="beat-8" class="clip" data-start="75.032" data-duration="15.512">
+    <div class="stage">
+      <div class="kicker cyan" id="b8-kicker">One command</div>
+      <div class="term" id="b8-term">
+        <div class="tline"><span class="prompt">$ </span><span class="cmd" id="b8-cmd">python3 run.py</span></div>
+        <div class="tline out" id="b8-o1"><span class="ok">✓</span> pipeline ok &nbsp; <span class="ok">✓</span> evals ok &nbsp; <span class="ok">✓</span> dashboard live</div>
+      </div>
+      <div class="checks">
+        <div class="chk" id="b8-c1"><span class="c">✓</span> Python 3.10+ stdlib only</div>
+        <div class="chk" id="b8-c2"><span class="c">✓</span> no API keys</div>
+      </div>
+      <div class="honest" id="b8-honest"><strong>Honest note:</strong> connectors are mock over deterministic seed data — real OAuth is the top roadmap item.</div>
+      <div class="b8-end">
+        <div class="price" id="b8-price">from <span class="cy">$49/mo</span> · 14-day trial</div>
+      </div>
+      <div class="closer" id="b8-close">Catch churn <span class="cy">before</span> it happens.</div>
+    </div>
+  </section>
+
+</div>
+<script>
+const B1=0, B2=8.168, B3=18.136, B4=31.944, B5=43.112, B6=48.760, B7=59.232, B8=75.032, END=90.544;
+const tl = gsap.timeline({paused:true});
+const E = "power3.out";
+function show(sel, at, y){ tl.to(sel, {opacity:1, y:0, duration:0.7, ease:E}, at); }
+function showRow(sel, at, stagger){ tl.to(sel, {opacity:1, y:0, duration:0.6, ease:E, stagger:stagger||0.14}, at); }
+
+/* progress */
+gsap.set("#progress-fill", {scaleX:0});
+tl.to("#progress-fill", {scaleX:1, duration:END, ease:"none"}, 0);
+
+/* ---------- beat 1 ---------- */
+gsap.set("#b1-kicker,#b1-hero,#b1-lede", {opacity:0, y:36});
+gsap.set("#b1-bars .bar", {opacity:0, scaleY:0});
+gsap.set("#b1-email", {opacity:0, y:70});
+gsap.set("#b1-stamp", {opacity:0, scale:1.6, rotation:8});
+show("#b1-kicker", B1+0.25); show("#b1-hero", B1+0.55);
+const c1={v:0};
+tl.to(c1, {v:10, duration:1.6, ease:E, onUpdate:()=>{document.getElementById("b1-pct").textContent="5–"+Math.round(c1.v)+"%";}}, B1+0.7);
+show("#b1-lede", B1+1.4);
+tl.to("#b1-bars .bar", {opacity:1, scaleY:1, duration:0.5, ease:E, stagger:0.07}, B1+2.0);
+tl.to("#b1-bars .bar.lost", {scaleY:0.32, duration:0.9, ease:"power2.inOut"}, B1+3.2);
+tl.to("#b1-email", {opacity:1, y:0, duration:0.8, ease:E}, B1+4.4);
+tl.to("#b1-stamp", {opacity:1, scale:1, duration:0.45, ease:"back.out(2)"}, B1+5.4);
+
+/* ---------- beat 2 ---------- */
+gsap.set("#b2-kicker,#b2-lede", {opacity:0, y:36});
+gsap.set("#b2-c1,#b2-c2,#b2-c3", {opacity:0, y:60});
+gsap.set(".conn .tick", {opacity:0, x:-30});
+gsap.set("#b2-eye", {opacity:0, y:30});
+show("#b2-kicker", B2+0.25); show("#b2-lede", B2+0.5);
+showRow("#b2-c1,#b2-c2,#b2-c3", B2+1.0, 0.22);
+tl.to("#b2-c1 .tick", {opacity:1, x:0, duration:0.45, ease:E, stagger:0.35}, B2+1.8);
+tl.to("#b2-c2 .tick", {opacity:1, x:0, duration:0.45, ease:E, stagger:0.35}, B2+2.6);
+tl.to("#b2-c3 .tick", {opacity:1, x:0, duration:0.45, ease:E, stagger:0.35}, B2+3.4);
+show("#b2-eye", B2+5.6);
+
+/* ---------- beat 3 ---------- */
+gsap.set("#b3-kicker", {opacity:0, y:36});
+gsap.set("#b3-radar", {opacity:0, scale:0.92});
+gsap.set("#b3-blip1,#b3-blip2", {opacity:0, scale:0});
+gsap.set("#b3-score,.thresh", {opacity:0, y:24});
+gsap.set("#b3-r1,#b3-r2", {opacity:0, x:-40});
+gsap.set("#b3-note", {opacity:0, y:24});
+show("#b3-kicker", B3+0.25);
+tl.to("#b3-radar", {opacity:1, scale:1, duration:0.8, ease:E}, B3+0.5);
+tl.fromTo("#b3-sweep", {rotation:0}, {rotation:360, duration:3.2, ease:"none", repeat:3}, B3+0.6);
+tl.to("#b3-blip1", {opacity:1, scale:1, duration:0.4, ease:"back.out(3)"}, B3+2.2);
+tl.to("#b3-blip2", {opacity:1, scale:1, duration:0.4, ease:"back.out(3)"}, B3+3.0);
+show("#b3-score", B3+1.6); show(".thresh", B3+3.4);
+const c3={v:0};
+tl.to(c3, {v:0.87, duration:2.2, ease:E, onUpdate:()=>{document.getElementById("b3-score").textContent=c3.v.toFixed(2);}}, B3+1.8);
+showRow("#b3-r1,#b3-r2", B3+4.4, 0.5);
+show("#b3-note", B3+6.4);
+
+/* ---------- beat 4 ---------- */
+gsap.set("#b4-kicker", {opacity:0, y:36});
+gsap.set("#b4-p1,#b4-p2,#b4-p3,#b4-p4", {opacity:0, y:60});
+gsap.set("#b4-draft", {opacity:0, y:50});
+gsap.set("#b4-l1,#b4-l2", {opacity:0, x:-30});
+show("#b4-kicker", B4+0.25);
+showRow("#b4-p1,#b4-p2,#b4-p3,#b4-p4", B4+0.8, 0.2);
+show("#b4-draft", B4+3.4);
+showRow("#b4-l1,#b4-l2", B4+4.0, 0.7);
+
+/* ---------- beat 5 ---------- */
+gsap.set("#b5-kicker", {opacity:0, y:36});
+gsap.set("#b5-a1,#b5-a2,#b5-a3", {opacity:0, y:50});
+gsap.set("#b5-s1,#b5-s2,#b5-s3", {opacity:0, scale:1.7});
+gsap.set("#b5-gate", {opacity:0, y:30});
+show("#b5-kicker", B5+0.2);
+showRow("#b5-a1,#b5-a2,#b5-a3", B5+0.5, 0.18);
+tl.to("#b5-s1", {opacity:1, scale:1, duration:0.4, ease:"back.out(2)"}, B5+1.5);
+tl.to("#b5-s2", {opacity:1, scale:1, duration:0.4, ease:"back.out(2)"}, B5+2.0);
+tl.to("#b5-s3", {opacity:1, scale:1, duration:0.4, ease:"back.out(2)"}, B5+2.5);
+show("#b5-gate", B5+3.2);
+
+/* ---------- beat 6 ---------- */
+gsap.set("#b6-kicker", {opacity:0, y:36});
+gsap.set("#b6-mrr", {opacity:0, y:40});
+gsap.set("#b6-gauge", {opacity:0, x:40});
+gsap.set("#b6-chain .blk", {opacity:0, y:40});
+gsap.set("#b6-chain .link", {opacity:0, scaleX:0, transformOrigin:"left center"});
+gsap.set("#b6-badge", {opacity:0, y:24});
+show("#b6-kicker", B6+0.25); show("#b6-mrr", B6+0.6);
+const c6={v:0};
+tl.to(c6, {v:1947, duration:2.0, ease:E, onUpdate:()=>{document.getElementById("b6-num").textContent=Math.round(c6.v).toLocaleString("en-US");}}, B6+0.9);
+show("#b6-gauge", B6+2.2);
+tl.to("#b6-arc", {strokeDashoffset:578*(1-0.70), duration:2.0, ease:E}, B6+2.4);
+const c6p={v:0};
+tl.to(c6p, {v:70, duration:2.0, ease:E, onUpdate:()=>{document.getElementById("b6-pct").textContent=Math.round(c6p.v)+"%";}}, B6+2.4);
+tl.to("#b6-chain .blk", {opacity:1, y:0, duration:0.55, ease:E, stagger:0.5}, B6+4.2);
+tl.to("#b6-chain .link", {opacity:1, scaleX:1, duration:0.4, ease:E, stagger:0.5}, B6+4.6);
+show("#b6-badge", B6+7.2);
+
+/* ---------- beat 7 ---------- */
+gsap.set("#b7-kicker,#b7-foot", {opacity:0, y:36});
+gsap.set("#b7-f1,#b7-auc,#b7-acc,#b7-pre,#b7-rec", {opacity:0, y:50});
+show("#b7-kicker", B7+0.25);
+showRow("#b7-f1,#b7-auc", B7+0.9, 0.25);
+const cf1={v:0}, cauc={v:0};
+tl.to(cf1, {v:0.723, duration:2.0, ease:E, onUpdate:()=>{document.getElementById("b7-f1v").textContent=cf1.v.toFixed(3);}}, B7+1.2);
+tl.to(cauc, {v:0.842, duration:2.0, ease:E, onUpdate:()=>{document.getElementById("b7-aucv").textContent=cauc.v.toFixed(3);}}, B7+1.5);
+showRow("#b7-acc,#b7-pre,#b7-rec", B7+4.6, 0.25);
+const ca={v:0}, cp={v:0}, cr={v:0};
+tl.to(ca, {v:70.5, duration:1.6, ease:E, onUpdate:()=>{document.getElementById("b7-accv").textContent=ca.v.toFixed(1);}}, B7+4.9);
+tl.to(cp, {v:77.3, duration:1.6, ease:E, onUpdate:()=>{document.getElementById("b7-prev").textContent=cp.v.toFixed(1);}}, B7+5.2);
+tl.to(cr, {v:68.0, duration:1.6, ease:E, onUpdate:()=>{document.getElementById("b7-recv").textContent=cr.v.toFixed(1);}}, B7+5.5);
+show("#b7-foot", B7+8.2);
+
+/* ---------- beat 8 ---------- */
+gsap.set("#b8-kicker", {opacity:0, y:36});
+gsap.set("#b8-term", {opacity:0, y:50});
+gsap.set("#b8-o1", {opacity:0});
+gsap.set("#b8-c1,#b8-c2", {opacity:0, y:30});
+gsap.set("#b8-honest", {opacity:0, y:24});
+gsap.set("#b8-price", {opacity:0, y:30});
+gsap.set("#b8-close", {opacity:0, y:50});
+show("#b8-kicker", B8+0.25);
+show("#b8-term", B8+0.8);
+const cmdTxt = document.getElementById("b8-cmd").textContent;
+document.getElementById("b8-cmd").textContent = "";
+const ctype={v:0};
+tl.to("#b8-o1", {opacity:1, duration:0.6, ease:E}, B8+3.6);
+tl.to(ctype, {v:cmdTxt.length, duration:1.6, ease:"none", onUpdate:()=>{document.getElementById("b8-cmd").textContent=cmdTxt.slice(0, Math.round(ctype.v));}}, B8+1.4);
+showRow("#b8-c1,#b8-c2", B8+4.6, 0.3);
+show("#b8-honest", B8+6.2);
+show("#b8-price", B8+8.6);
+show("#b8-close", B8+10.2);
+
+window.__timelines["churn-radar-demo"] = tl;
+</script>
+</body>
+</html>

@@ -8,6 +8,12 @@ one — and **never sends a word without your approval**.
 Built for the [AI Builders Hackathon 2026](https://ai-builders-hackathon-2026.devpost.com/)
 (deadline Sept 15, 2026). Fully online demo, zero dependencies, zero API keys.
 
+## Demo
+
+Watch the narrated explainer — how Churn Radar catches churn before it happens (~75 seconds):
+
+[Watch the demo video](https://github.com/solanaminter/churn-radar/blob/master/assets/churn-radar-demo.mp4)
+
 ## The problem
 
 Indie SaaS founders lose 5–10% of MRR every month to *silent* churn. The

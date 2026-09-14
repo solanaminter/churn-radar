@@ -1,0 +1,1 @@
+5: Here's the structural rule: plays sit pending until the founder approves. Nothing is ever sent without their say-so. Approval and send are separate, audited actions.
