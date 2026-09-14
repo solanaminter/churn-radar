@@ -1,1 +1,1 @@
-3: Churn Radar is an always-on agent that watches all three. Its risk model is deliberately transparent — a weighted logistic regression over eleven explainable features. Any score at or above zero point five zero flags the account, with human-readable reasons.
+Churn Radar watches all three. Its risk model is transparent — weighted logistic regression over eleven explainable features. Scores at or above zero point five zero flag the account, each with human-readable reasons.

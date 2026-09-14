@@ -1,1 +1,1 @@
-4: For each flagged account, it picks one of four playbooks — payment recovery, re-engagement, support rescue, or value recap — matched to the dominant risk driver, personalized with the account's real numbers.
+Each flagged account gets a playbook — payment recovery, re-engagement, support rescue, value recap — matched to the dominant risk driver, personalized with real numbers.
