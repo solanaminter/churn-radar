@@ -10,7 +10,7 @@ Built for the [AI Builders Hackathon 2026](https://ai-builders-hackathon-2026.de
 
 ## Demo
 
-Watch the narrated explainer — how Churn Radar catches churn before it happens (~75 seconds):
+Watch the narrated explainer — how Churn Radar catches churn before it happens (~90 seconds):
 
 [Watch the demo video](https://github.com/solanaminter/churn-radar/blob/master/assets/churn-radar-demo.mp4)
 
