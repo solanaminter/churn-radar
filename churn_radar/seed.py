@@ -73,10 +73,8 @@ def iso(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _event(conn, account_id, ts, kind, detail, stats):
-    conn.execute(
-        "INSERT INTO events (account_id, ts, kind, detail) VALUES (?,?,?,?)",
-        (account_id, iso(ts), kind, db.jdump(detail)))
+def _event(event_rows, account_id, ts, kind, detail, stats):
+    event_rows.append((account_id, iso(ts), kind, db.jdump(detail)))
     stats["events"] += 1
 
 
@@ -90,6 +88,9 @@ def seed() -> dict:
             conn.execute(f"DELETE FROM {t}")
 
         stats = {"accounts": 0, "events": 0, "tickets": 0, "plays": 0}
+        account_rows = []
+        event_rows = []
+        ticket_rows = []
         idx = 0
         for archetype, count, base_p, label in ARCHETYPES:
             for _ in range(count):
@@ -118,12 +119,7 @@ def seed() -> dict:
                     else rng.randint(200, 330))
                 final_label = 1 - label if rng.random() < 0.12 else label
 
-                conn.execute(
-                    """INSERT INTO accounts
-                       (id, company, contact_name, contact_email, plan, mrr,
-                        seats, seats_used, industry, signup_date, renewal_date,
-                        label_churned)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                account_rows.append(
                     (acc_id, company, contact, email, plan, mrr, seats,
                      seats_used, industry, signup.date().isoformat(),
                      renewal.date().isoformat(), final_label))
@@ -139,18 +135,18 @@ def seed() -> dict:
                     if rng.random() < p:
                         ts = day + timedelta(hours=rng.randint(8, 18),
                                              minutes=rng.randint(0, 59))
-                        _event(conn, acc_id, ts, "login", {}, stats)
+                        _event(event_rows, acc_id, ts, "login", {}, stats)
                         if rng.random() < 0.7:
                             feat = rng.choice(FEATURES)
-                            _event(conn, acc_id,
+                            _event(event_rows, acc_id,
                                    ts + timedelta(minutes=rng.randint(2, 40)),
                                    "feature_use", {"feature": feat}, stats)
                         if rng.random() < 0.06:
-                            _event(conn, acc_id, ts + timedelta(minutes=5),
+                            _event(event_rows, acc_id, ts + timedelta(minutes=5),
                                    "invite",
                                    {"invites": rng.randint(1, 3)}, stats)
                         if rng.random() < 0.25:
-                            _event(conn, acc_id, ts + timedelta(minutes=10),
+                            _event(event_rows, acc_id, ts + timedelta(minutes=10),
                                    "api_call",
                                    {"calls": rng.randint(50, 2000)}, stats)
 
@@ -160,20 +156,21 @@ def seed() -> dict:
                     failed = (archetype == "billing_trouble" and back <= 45
                               and rng.random() < 0.8)
                     kind = "invoice_failed" if failed else "invoice_paid"
-                    _event(conn, acc_id, inv_day, kind,
+                    _event(event_rows, acc_id, inv_day, kind,
                            {"amount": mrr, "attempt": 2 if failed else 1},
                            stats)
                 if archetype == "downgrader":
-                    _event(conn, acc_id, NOW - timedelta(days=rng.randint(8, 20)),
+                    _event(event_rows, acc_id,
+                           NOW - timedelta(days=rng.randint(8, 20)),
                            "downgrade", {"from": "scale", "to": plan}, stats)
                 if archetype == "billing_trouble":
                     # a second, recent failed retry inside the 30d window
-                    _event(conn, acc_id,
+                    _event(event_rows, acc_id,
                            NOW - timedelta(days=rng.randint(5, 10)),
                            "invoice_failed",
                            {"amount": mrr, "attempt": 3}, stats)
                 if archetype == "healthy" and rng.random() < 0.25:
-                    _event(conn, acc_id,
+                    _event(event_rows, acc_id,
                            NOW - timedelta(days=rng.randint(20, 80)),
                            "upgrade", {"from": "starter", "to": plan}, stats)
 
@@ -193,14 +190,27 @@ def seed() -> dict:
                         status = "closed"
                     resolved = (iso(tday + timedelta(hours=rng.randint(2, 72)))
                                 if status == "closed" else None)
-                    conn.execute(
-                        """INSERT INTO tickets
-                           (account_id, ts, priority, sentiment, subject,
-                            status, resolved_ts)
-                           VALUES (?,?,?,?,?,?,?)""",
+                    ticket_rows.append(
                         (acc_id, iso(tday), priority, sentiment,
                          rng.choice(TICKET_SUBJECTS), status, resolved))
                     stats["tickets"] += 1
+
+        conn.executemany(
+            """INSERT INTO accounts
+               (id, company, contact_name, contact_email, plan, mrr,
+                seats, seats_used, industry, signup_date, renewal_date,
+                label_churned)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            account_rows)
+        conn.executemany(
+            "INSERT INTO events (account_id, ts, kind, detail) VALUES (?,?,?,?)",
+            event_rows)
+        conn.executemany(
+            """INSERT INTO tickets
+               (account_id, ts, priority, sentiment, subject,
+                status, resolved_ts)
+               VALUES (?,?,?,?,?,?,?)""",
+            ticket_rows)
 
         _seed_history(conn, rng, stats)
         conn.commit()
@@ -217,6 +227,7 @@ def _seed_history(conn, rng, stats):
     sample = rng.sample(accounts, 10)
     playbooks = ["payment_recovery", "reengagement", "support_rescue",
                  "value_recap"]
+    audit_entries = []
     for i, acc in enumerate(sample):
         created = NOW - timedelta(days=rng.randint(25, 45))
         decided = created + timedelta(hours=rng.randint(2, 30))
@@ -240,18 +251,17 @@ def _seed_history(conn, rng, stats):
             (play_id, acc[0], iso(decided + timedelta(days=10)),
              "saved" if saved else "churned", acc[2] if saved else 0))
         stats["plays"] += 1
-    conn.commit()
-    # audit entries for the seeded history (a handful of connections is fine)
-    with db.connect() as c2:
-        rows = c2.execute(
-            "SELECT id, account_id, playbook FROM plays").fetchall()
-    for r in rows:
-        db.log_action("agent:play-drafter", "play_drafted", "play",
-                      str(r["id"]), f"Seeded historical {r['playbook']} play")
-        db.log_action(f"human:{DEMO_USER}", "play_approved", "play",
-                      str(r["id"]), "Seeded historical approval")
-        db.log_action("agent:orchestrator", "play_sent", "play",
-                      str(r["id"]), "Seeded historical send (mock)")
+        pid = str(play_id)
+        audit_entries.append((
+            "agent:play-drafter", "play_drafted", "play",
+            pid, f"Seeded historical {pb} play"))
+        audit_entries.append((
+            f"human:{DEMO_USER}", "play_approved", "play",
+            pid, "Seeded historical approval"))
+        audit_entries.append((
+            "agent:orchestrator", "play_sent", "play",
+            pid, "Seeded historical send (mock)"))
+    db.log_actions(audit_entries, conn=conn)
 
 
 if __name__ == "__main__":

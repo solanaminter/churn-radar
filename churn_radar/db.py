@@ -99,8 +99,14 @@ CREATE TABLE IF NOT EXISTS audit_log (
     hash TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_acct ON events(account_id, ts);
+CREATE INDEX IF NOT EXISTS idx_events_acct_kind_ts ON events(account_id, kind, ts);
 CREATE INDEX IF NOT EXISTS idx_tickets_acct ON tickets(account_id, ts);
+CREATE INDEX IF NOT EXISTS idx_tickets_acct_status ON tickets(account_id, status);
 CREATE INDEX IF NOT EXISTS idx_scores_acct ON risk_scores(account_id, scored_at);
+CREATE INDEX IF NOT EXISTS idx_scores_acct_id ON risk_scores(account_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_plays_status_acct ON plays(status, account_id);
+CREATE INDEX IF NOT EXISTS idx_plays_acct_id ON plays(account_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_outcomes_result ON outcomes(result);
 """
 
 
@@ -114,13 +120,16 @@ def connect():
     conn.row_factory = sqlite3.Row
     try:
         yield conn
-        conn.commit()
+        if conn.in_transaction:
+            conn.commit()
     finally:
         conn.close()
 
 
 def init_db() -> None:
     with connect() as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
         conn.executescript(SCHEMA)
 
 
@@ -130,36 +139,83 @@ def _hash_entry(prev_hash: str, ts: str, actor: str, action: str,
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def log_action(actor: str, action: str, entity: str, entity_id: str,
-               detail: str = "") -> int:
-    """Append a tamper-evident audit entry. Returns the entry id."""
+def _log_action_on(conn, actor: str, action: str, entity: str, entity_id: str,
+                   detail: str = "") -> int:
     ts = utcnow_iso()
-    with connect() as conn:
-        row = conn.execute(
+    row = conn.execute(
+        "SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
+    prev_hash = row[0] if row else "GENESIS"
+    h = _hash_entry(prev_hash, ts, actor, action, entity, entity_id, detail)
+    cur = conn.execute(
+        """INSERT INTO audit_log (ts, actor, action, entity, entity_id,
+                                  detail, prev_hash, hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (ts, actor, action, entity, entity_id, detail, prev_hash, h))
+    return cur.lastrowid
+
+
+def log_action(actor: str, action: str, entity: str, entity_id: str,
+               detail: str = "", conn=None) -> int:
+    """Append a tamper-evident audit entry. Returns the entry id."""
+    if conn is not None:
+        return _log_action_on(conn, actor, action, entity, entity_id, detail)
+    with connect() as c:
+        return _log_action_on(c, actor, action, entity, entity_id, detail)
+
+
+def log_actions(entries: list[tuple[str, str, str, str, str]], conn=None) -> None:
+    """Append multiple tamper-evident audit entries in a single transaction."""
+    if not entries:
+        return
+
+    def _run(c):
+        row = c.execute(
             "SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
-        prev_hash = row["hash"] if row else "GENESIS"
-        h = _hash_entry(prev_hash, ts, actor, action, entity, entity_id, detail)
-        cur = conn.execute(
+        prev_hash = row[0] if row else "GENESIS"
+        ts = utcnow_iso()
+        rows = []
+        for actor, action, entity, entity_id, detail in entries:
+            h = _hash_entry(prev_hash, ts, actor, action, entity, entity_id,
+                            detail)
+            rows.append((ts, actor, action, entity, entity_id, detail,
+                         prev_hash, h))
+            prev_hash = h
+        c.executemany(
             """INSERT INTO audit_log (ts, actor, action, entity, entity_id,
                                       detail, prev_hash, hash)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (ts, actor, action, entity, entity_id, detail, prev_hash, h))
-        return cur.lastrowid
+            rows)
+
+    if conn is not None:
+        _run(conn)
+    else:
+        with connect() as c:
+            _run(c)
 
 
-def verify_chain() -> tuple[bool, int]:
+def verify_chain(conn=None) -> tuple[bool, int]:
     """Verify the audit hash chain. Returns (ok, entries_checked)."""
-    prev = "GENESIS"
-    checked = 0
-    with connect() as conn:
-        for row in conn.execute("SELECT * FROM audit_log ORDER BY id"):
-            expect = _hash_entry(prev, row["ts"], row["actor"], row["action"],
-                                 row["entity"], row["entity_id"], row["detail"])
-            if expect != row["hash"] or row["prev_hash"] != prev:
+    def _verify(c):
+        prev = "GENESIS"
+        checked = 0
+        cur = c.cursor()
+        cur.row_factory = None
+        for ts, actor, action, entity, entity_id, detail, prev_hash, h in cur.execute(
+            "SELECT ts, actor, action, entity, entity_id, detail, prev_hash, hash "
+            "FROM audit_log ORDER BY id"
+        ):
+            expect = _hash_entry(prev, ts, actor, action, entity, entity_id,
+                                 detail)
+            if expect != h or prev_hash != prev:
                 return False, checked
-            prev = row["hash"]
+            prev = h
             checked += 1
-    return True, checked
+        return True, checked
+
+    if conn is not None:
+        return _verify(conn)
+    with connect() as c:
+        return _verify(c)
 
 
 def jload(s: str):

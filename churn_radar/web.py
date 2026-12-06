@@ -97,10 +97,25 @@ def pending_plays():
     return [dict(r) for r in rows]
 
 
-def audit_entries(limit=200):
-    with db.connect() as conn:
+def _pending_count(conn=None) -> int:
+    if conn is not None:
+        return conn.execute(
+            "SELECT COUNT(*) FROM plays WHERE status='pending'").fetchone()[0]
+    with db.connect() as c:
+        return c.execute(
+            "SELECT COUNT(*) FROM plays WHERE status='pending'").fetchone()[0]
+
+
+def audit_entries(limit=200, conn=None):
+    if conn is not None:
         rows = conn.execute(
-            "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?",
+            (limit,)).fetchall()
+        return [dict(r) for r in rows]
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?",
+            (limit,)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -126,11 +141,13 @@ def risk_badge(score):
     return '<span class="badge ok">Healthy</span>'
 
 
-def layout(title, body, active=""):
+def layout(title, body, active="", pending=None):
+    if pending is None:
+        pending = _pending_count()
     nav = "".join(
         f'<a href="{href}" class="{"on" if active == key else ""}">{label}</a>'
-        + (f'<span class="navcount">{kpis()["pending"]}</span>'
-             if key == "approvals" and kpis()["pending"] else "")
+        + (f'<span class="navcount">{pending}</span>'
+             if key == "approvals" and pending else "")
         for key, href, label in [
             ("overview", "/app", "Overview"),
             ("accounts", "/app/accounts", "Accounts"),
@@ -221,7 +238,7 @@ def overview_page():
 <div class="card"><h2>Agent activity</h2><ul class="activity">{act}</ul>
 <form method="post" action="/app/run-agents"><button class="btn" type="submit">↻ Re-run agent pipeline</button></form>
 </div></div>"""
-    return layout("Overview", body, "overview")
+    return layout("Overview", body, "overview", pending=k["pending"])
 
 
 def accounts_page():
@@ -290,9 +307,8 @@ ${acc["mrr"]:,.0f} MRR · {acc["seats_used"]}/{acc["seats"]} seats · renews {ES
 
 def approvals_page(notice=""):
     plays = pending_plays()
-    cards = ""
-    for p in plays:
-        cards += f"""
+    cards = "".join(
+        f"""
 <div class="card play">
 <div class="playhead"><div><strong>{ESC(p["company"])}</strong>
 <span class="dim">· {ESC(p["contact_name"])} · ${p["mrr"]:,.0f} MRR · risk {p["score"]:.2f}</span>
@@ -306,11 +322,12 @@ def approvals_page(notice=""):
 <button class="btn good" name="action" value="approve" type="submit">✓ Approve &amp; send</button>
 <button class="btn danger" name="action" value="reject" type="submit">✕ Reject</button>
 </form></div>"""
+        for p in plays)
     if not cards:
         cards = '<div class="card"><p>🎉 Queue is clear — no plays awaiting approval.</p></div>'
     notice_html = f'<p class="notice">{ESC(notice)}</p>' if notice else ""
     body = f"<h1>Approval queue</h1><p class=\"dim\">Human-in-the-loop: nothing is sent until you approve it. Every decision is audit-logged.</p>{notice_html}{cards}"
-    return layout("Approvals", body, "approvals")
+    return layout("Approvals", body, "approvals", pending=len(plays))
 
 
 def evals_page():
@@ -325,15 +342,17 @@ def evals_page():
                       (SELECT score FROM risk_scores r WHERE r.account_id = a.id
                        ORDER BY r.id DESC LIMIT 1) AS score
                FROM accounts a ORDER BY score DESC""").fetchall()
-    trs = ""
+    tr_list = []
     for r in rows:
         pred = 1 if r["score"] >= RISK_THRESHOLD else 0
         ok = "✓" if pred == r["label_churned"] else "✗"
         cls = "ok" if ok == "✓" else "bad"
-        trs += (f'<tr><td>{ESC(r["company"])}</td><td class="num">{r["score"]:.2f}</td>'
-                f'<td>{"churn" if pred else "stay"}</td>'
-                f'<td>{"churned" if r["label_churned"] else "stayed"}</td>'
-                f'<td class="{cls}">{ok}</td></tr>')
+        tr_list.append(
+            f'<tr><td>{ESC(r["company"])}</td><td class="num">{r["score"]:.2f}</td>'
+            f'<td>{"churn" if pred else "stay"}</td>'
+            f'<td>{"churned" if r["label_churned"] else "stayed"}</td>'
+            f'<td class="{cls}">{ok}</td></tr>')
+    trs = "".join(tr_list)
     body = f"""
 <h1>Eval harness</h1>
 <p class="dim">Prediction quality vs. labeled ground truth (churned within 30d) ·
@@ -357,21 +376,24 @@ threshold {met["threshold"]} · model {ESC(met["model_version"])} · n={met["n"]
 
 
 def audit_page():
-    ok, n = db.verify_chain()
+    with db.connect() as conn:
+        ok, n = db.verify_chain(conn=conn)
+        entries = audit_entries(conn=conn)
+        pending = _pending_count(conn=conn)
     rows = "".join(
         f'<tr><td class="dim">{ESC(e["ts"][:19].replace("T"," "))}</td>'
         f'<td><code>{ESC(e["actor"])}</code></td><td>{ESC(e["action"])}</td>'
         f'<td>{ESC(e["entity"])}:{ESC(e["entity_id"])}</td>'
         f'<td class="dim">{ESC(e["detail"][:80])}</td>'
         f'<td class="dim mono">{ESC(e["hash"][:10])}…</td></tr>'
-        for e in audit_entries())
+        for e in entries)
     badge = (f'<span class="badge ok">✓ hash chain intact · {n} entries</span>'
              if ok else '<span class="badge critical">✗ CHAIN BROKEN</span>')
     body = f"""<h1>Audit log</h1><p>{badge}</p>
 <p class="dim">Every agent action and human decision is hash-chained — tampering with any entry breaks the chain.</p>
 <div class="card"><table>
 <tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Detail</th><th>Hash</th></tr>{rows}</table></div>"""
-    return layout("Audit log", body, "audit")
+    return layout("Audit log", body, "audit", pending=pending)
 
 
 # ---------------------------------------------------------------------------
@@ -384,11 +406,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # keep demo output clean
 
-    def _send(self, body: str, code=200, ctype="text/html; charset=utf-8"):
-        data = body.encode("utf-8")
+    def _send(self, body, code=200, ctype="text/html; charset=utf-8",
+              cache_control=None):
+        data = body if isinstance(body, bytes) else body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        if cache_control:
+            self.send_header("Cache-Control", cache_control)
         self.end_headers()
         self.wfile.write(data)
 
@@ -416,7 +441,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/app/audit":
                 self._send(audit_page())
             elif path == "/static/style.css":
-                self._send(STYLE_CSS, ctype="text/css")
+                self._send(STYLE_CSS_BYTES, ctype="text/css",
+                           cache_control="public, max-age=3600")
             else:
                 self._send(layout("404", "<h1>Not found</h1>"), code=404)
         except BrokenPipeError:
@@ -439,6 +465,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _decide(self, play_id, action, note):
+        actor = f"human:{DEMO_USER}"
         with db.connect() as conn:
             play = conn.execute("SELECT * FROM plays WHERE id = ?",
                                 (play_id,)).fetchone()
@@ -447,34 +474,33 @@ class Handler(BaseHTTPRequestHandler):
                     "Play not found or already decided."))
                 return
             play = dict(play)
-        actor = f"human:{DEMO_USER}"
-        if action == "approve":
-            with db.connect() as conn:
+            now_iso = db.utcnow_iso()
+            if action == "approve":
                 conn.execute(
                     "UPDATE plays SET status='sent', decided_at=?, decided_by=?,"
                     " decision_note=? WHERE id = ?",
-                    (db.utcnow_iso(), DEMO_USER, note, play_id))
+                    (now_iso, DEMO_USER, note, play_id))
                 conn.execute(
                     "INSERT INTO outcomes (play_id, account_id, ts, result, mrr_saved)"
                     " VALUES (?,?,?,'pending',0)",
-                    (play_id, play["account_id"], db.utcnow_iso()))
-            db.log_action(actor, "play_approved", "play", str(play_id),
-                          note or "approved from queue")
-            # mock send: the outreach goes out through the (mock) mail provider
-            db.log_action("agent:orchestrator", "play_sent", "play",
-                          str(play_id),
-                          f"sent via mock mail provider to account "
-                          f"{play['account_id']} (human-approved)")
-            notice = f"Approved & sent play #{play_id}."
-        else:
-            with db.connect() as conn:
+                    (play_id, play["account_id"], now_iso))
+                db.log_actions([
+                    (actor, "play_approved", "play", str(play_id),
+                     note or "approved from queue"),
+                    # mock send: the outreach goes out through the (mock) mail provider
+                    ("agent:orchestrator", "play_sent", "play", str(play_id),
+                     f"sent via mock mail provider to account "
+                     f"{play['account_id']} (human-approved)"),
+                ], conn=conn)
+                notice = f"Approved & sent play #{play_id}."
+            else:
                 conn.execute(
                     "UPDATE plays SET status='rejected', decided_at=?, decided_by=?,"
                     " decision_note=? WHERE id = ?",
-                    (db.utcnow_iso(), DEMO_USER, note, play_id))
-            db.log_action(actor, "play_rejected", "play", str(play_id),
-                          note or "rejected from queue")
-            notice = f"Rejected play #{play_id} — nothing was sent."
+                    (now_iso, DEMO_USER, note, play_id))
+                db.log_action(actor, "play_rejected", "play", str(play_id),
+                              note or "rejected from queue", conn=conn)
+                notice = f"Rejected play #{play_id} — nothing was sent."
         self._redirect("/app/approvals?notice=" + urllib.parse.quote(notice))
 
 
@@ -491,3 +517,4 @@ def serve(host="127.0.0.1", port=5000):
 # Stylesheet is injected here to keep the demo to a single process.
 from pathlib import Path as _Path
 STYLE_CSS = (_Path(__file__).parent / "static" / "style.css").read_text()
+STYLE_CSS_BYTES = STYLE_CSS.encode("utf-8")

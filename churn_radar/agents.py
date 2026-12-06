@@ -16,7 +16,7 @@ from datetime import datetime
 
 from . import db
 from .config import MODEL_VERSION, RISK_THRESHOLD
-from .features import compute_features
+from .features import compute_features, compute_features_batch
 
 # ---------------------------------------------------------------------------
 # Risk scoring
@@ -80,8 +80,9 @@ class RiskScoringAgent:
     name = "agent:risk-scorer"
 
     def score_account(self, account_id: str, as_of: datetime,
-                      persist: bool = True):
-        features = compute_features(account_id, as_of)
+                      persist: bool = True, conn=None, features=None):
+        if features is None:
+            features = compute_features(account_id, as_of, conn=conn)
         contribs = _contributions(features)
         logit = BIAS + sum(contribs.values())
         score = round(sigmoid(logit), 4)
@@ -89,16 +90,29 @@ class RiskScoringAgent:
                          key=lambda kv: kv[1], reverse=True)
         reasons = [REASON_TEMPLATES[k](features) for k, _ in drivers[:4]]
         if persist:
-            with db.connect() as conn:
+            scored_at = db.utcnow_iso()
+            row = (account_id, scored_at, score,
+                   db.jdump(reasons), db.jdump(features), MODEL_VERSION)
+            detail = f"score={score} drivers={[k for k, _ in drivers[:3]]}"
+            if conn is not None:
                 conn.execute(
                     """INSERT INTO risk_scores
                        (account_id, scored_at, score, reasons_json,
                         features_json, model_version)
                        VALUES (?,?,?,?,?,?)""",
-                    (account_id, db.utcnow_iso(), score,
-                     db.jdump(reasons), db.jdump(features), MODEL_VERSION))
-            db.log_action(self.name, "score_computed", "account", account_id,
-                          f"score={score} drivers={[k for k, _ in drivers[:3]]}")
+                    row)
+                db.log_action(self.name, "score_computed", "account",
+                              account_id, detail, conn=conn)
+            else:
+                with db.connect() as c:
+                    c.execute(
+                        """INSERT INTO risk_scores
+                           (account_id, scored_at, score, reasons_json,
+                            features_json, model_version)
+                           VALUES (?,?,?,?,?,?)""",
+                        row)
+                    db.log_action(self.name, "score_computed", "account",
+                                  account_id, detail, conn=c)
         return score, reasons, features, contribs
 
 
@@ -189,10 +203,17 @@ class PlayDraftingAgent:
     name = "agent:play-drafter"
 
     def draft(self, account_id: str, score: float, reasons: list,
-              features: dict, contribs: dict, persist: bool = True):
-        with db.connect() as conn:
+              features: dict, contribs: dict, persist: bool = True,
+              conn=None, account=None):
+        if account is not None:
+            acc = account
+        elif conn is not None:
             acc = dict(conn.execute("SELECT * FROM accounts WHERE id = ?",
                                     (account_id,)).fetchone())
+        else:
+            with db.connect() as c:
+                acc = dict(c.execute("SELECT * FROM accounts WHERE id = ?",
+                                     (account_id,)).fetchone())
         first = acc["contact_name"].split()[0]
 
         billing_c = contribs.get("failed_invoices_30d", 0) + \
@@ -236,18 +257,34 @@ class PlayDraftingAgent:
 
         play_id = None
         if persist:
-            with db.connect() as conn:
+            row = (account_id, db.utcnow_iso(), playbook, subject, body,
+                   tpl["incentive"], expected_save)
+            if conn is not None:
                 cur = conn.execute(
                     """INSERT INTO plays
                        (account_id, created_at, playbook, subject, body,
                         incentive, expected_save_prob, status)
                        VALUES (?,?,?,?,?,?,?, 'pending')""",
-                    (account_id, db.utcnow_iso(), playbook, subject, body,
-                     tpl["incentive"], expected_save))
+                    row)
                 play_id = cur.lastrowid
-            db.log_action(self.name, "play_drafted", "play", str(play_id),
-                          f"playbook={playbook} account={account_id} "
-                          f"score={score} awaiting human approval")
+                db.log_action(self.name, "play_drafted", "play", str(play_id),
+                              f"playbook={playbook} account={account_id} "
+                              f"score={score} awaiting human approval",
+                              conn=conn)
+            else:
+                with db.connect() as c:
+                    cur = c.execute(
+                        """INSERT INTO plays
+                           (account_id, created_at, playbook, subject, body,
+                            incentive, expected_save_prob, status)
+                           VALUES (?,?,?,?,?,?,?, 'pending')""",
+                        row)
+                    play_id = cur.lastrowid
+                    db.log_action(self.name, "play_drafted", "play",
+                                  str(play_id),
+                                  f"playbook={playbook} account={account_id} "
+                                  f"score={score} awaiting human approval",
+                                  conn=c)
         return {"id": play_id, "playbook": playbook,
                 "title": tpl["title"], "subject": subject, "body": body,
                 "incentive": tpl["incentive"],
@@ -266,26 +303,70 @@ class Orchestrator:
         self.drafter = PlayDraftingAgent()
 
     def run(self, as_of: datetime):
+        flagged, drafted = [], []
+        score_rows = []
+        audit_entries = []
+        scored_at = db.utcnow_iso()
+
         with db.connect() as conn:
             accounts = [dict(r) for r in
-                        conn.execute("SELECT id FROM accounts").fetchall()]
-        flagged, drafted = [], []
-        for acc in accounts:
-            score, reasons, features, contribs = \
-                self.scorer.score_account(acc["id"], as_of)
-            if score >= RISK_THRESHOLD:
-                flagged.append((acc["id"], score))
-                with db.connect() as conn:
-                    pending = conn.execute(
-                        """SELECT id FROM plays WHERE account_id = ?
-                           AND status = 'pending'""",
-                        (acc["id"],)).fetchone()
-                if not pending:
-                    play = self.drafter.draft(acc["id"], score, reasons,
-                                              features, contribs)
-                    drafted.append(play)
-        db.log_action(self.name, "pipeline_run", "system", "all",
-                      f"scored={len(accounts)} flagged={len(flagged)} "
-                      f"drafted={len(drafted)} threshold={RISK_THRESHOLD}")
+                        conn.execute("SELECT * FROM accounts").fetchall()]
+            pending_accts = {
+                r[0] for r in conn.execute(
+                    "SELECT DISTINCT account_id FROM plays WHERE status = 'pending'"
+                ).fetchall()
+            }
+            all_features = compute_features_batch(as_of, conn=conn)
+
+            for acc in accounts:
+                acc_id = acc["id"]
+                score, reasons, features, contribs = self.scorer.score_account(
+                    acc_id, as_of, persist=False,
+                    features=all_features[acc_id])
+                drivers = sorted(
+                    ((k, v) for k, v in contribs.items() if v > 0.25),
+                    key=lambda kv: kv[1], reverse=True)
+                score_rows.append((
+                    acc_id, scored_at, score,
+                    db.jdump(reasons), db.jdump(features), MODEL_VERSION))
+                audit_entries.append((
+                    self.scorer.name, "score_computed", "account", acc_id,
+                    f"score={score} drivers={[k for k, _ in drivers[:3]]}"))
+
+                if score >= RISK_THRESHOLD:
+                    flagged.append((acc_id, score))
+                    if acc_id not in pending_accts:
+                        play = self.drafter.draft(
+                            acc_id, score, reasons, features, contribs,
+                            persist=False, account=acc)
+                        cur = conn.execute(
+                            """INSERT INTO plays
+                               (account_id, created_at, playbook, subject, body,
+                                incentive, expected_save_prob, status)
+                               VALUES (?,?,?,?,?,?,?, 'pending')""",
+                            (acc_id, scored_at, play["playbook"],
+                             play["subject"], play["body"], play["incentive"],
+                             play["expected_save_prob"]))
+                        play["id"] = cur.lastrowid
+                        pending_accts.add(acc_id)
+                        drafted.append(play)
+                        audit_entries.append((
+                            self.drafter.name, "play_drafted", "play",
+                            str(play["id"]),
+                            f"playbook={play['playbook']} account={acc_id} "
+                            f"score={score} awaiting human approval"))
+
+            conn.executemany(
+                """INSERT INTO risk_scores
+                   (account_id, scored_at, score, reasons_json,
+                    features_json, model_version)
+                   VALUES (?,?,?,?,?,?)""",
+                score_rows)
+            audit_entries.append((
+                self.name, "pipeline_run", "system", "all",
+                f"scored={len(accounts)} flagged={len(flagged)} "
+                f"drafted={len(drafted)} threshold={RISK_THRESHOLD}"))
+            db.log_actions(audit_entries, conn=conn)
+
         return {"scored": len(accounts), "flagged": flagged,
                 "drafted": drafted}
